@@ -12,23 +12,39 @@ pub mod state;
 use axum::{
     Router,
     http::{
-        Method,
+        HeaderValue, Method,
         header::{AUTHORIZATION, CONTENT_TYPE, COOKIE},
     },
 };
+use std::io::{self, ErrorKind};
 use tower_http::cors::CorsLayer;
 
-pub async fn create_app() -> Router {
-    dotenvy::dotenv().ok();
-    let state = state::AppState::from_env().await;
-    let origins = config::frontend_origins();
+pub async fn create_app() -> Result<Router, state::StartupError> {
+    let state = state::AppState::from_env().await?;
+    let app_env = config::app_env()?;
+    let origins = config::frontend_origins(&app_env)?;
+    if origins.is_empty() {
+        return Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            "FRONTEND_ORIGINS must contain at least one origin",
+        )
+        .into());
+    }
     let cors = if origins.iter().any(|origin| origin == "*") {
         CorsLayer::very_permissive()
     } else {
-        let allowed: Vec<_> = origins
+        let allowed: Result<Vec<HeaderValue>, _> = origins
             .iter()
-            .filter_map(|origin| origin.parse().ok())
+            .map(|origin| {
+                origin.parse().map_err(|error| {
+                    io::Error::new(
+                        ErrorKind::InvalidInput,
+                        format!("FRONTEND_ORIGINS contains an invalid origin: {error}"),
+                    )
+                })
+            })
             .collect();
+        let allowed = allowed?;
         CorsLayer::new()
             .allow_origin(allowed)
             .allow_methods([
@@ -42,9 +58,9 @@ pub async fn create_app() -> Router {
             .allow_headers([AUTHORIZATION, CONTENT_TYPE, COOKIE])
             .allow_credentials(true)
     };
-    Router::new()
+    Ok(Router::new()
         .merge(routes::api_routes())
         .with_state(state)
         .layer(cors)
-        .layer(tower_http::trace::TraceLayer::new_for_http())
+        .layer(tower_http::trace::TraceLayer::new_for_http()))
 }

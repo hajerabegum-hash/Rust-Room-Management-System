@@ -9,9 +9,12 @@ services:
       name: classroom-data
       mountPath: /var/data
       sizeGB: 1
+    # The service must have write access to this mount for SQLite to create/update its database.
     envVars:
       - key: DATABASE_URL
         value: sqlite:///var/data/classroom.db?mode=rwc
+      - key: APP_ENV
+        value: production
       - key: FRONTEND_ORIGINS
         sync: false
       - key: COOKIE_SECURE

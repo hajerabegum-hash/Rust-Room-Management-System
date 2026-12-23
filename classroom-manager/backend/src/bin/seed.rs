@@ -2,26 +2,14 @@ use argon2::{
     Argon2,
     password_hash::{PasswordHasher, SaltString},
 };
+use classroom_backend::state::AppState;
 use rand::rngs::OsRng;
-use sqlx::sqlite::SqlitePoolOptions;
 use uuid::Uuid;
 
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     dotenvy::dotenv().ok();
-    let url = std::env::var("DATABASE_URL")
-        .unwrap_or_else(|_| "sqlite://classroom.db?mode=rwc".to_string());
-    if let Some(path) = url.strip_prefix("sqlite://")
-        && let Some(parent) = std::path::Path::new(path).parent()
-    {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let db = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect(&url)
-        .await
-        .unwrap();
-    sqlx::migrate!("./migrations").run(&db).await.unwrap();
+    let db = AppState::from_env().await?.db;
     let argon = Argon2::default();
     let admin_hash = argon
         .hash_password(b"Admin123!", &SaltString::generate(&mut OsRng))
@@ -171,4 +159,5 @@ async fn main() {
     .await
     .unwrap();
     println!("Seed complete.");
+    Ok(())
 }

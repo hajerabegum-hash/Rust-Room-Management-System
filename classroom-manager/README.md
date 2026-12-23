@@ -58,6 +58,31 @@ Copy `.env.example` files and set:
 
 Production SQLite should use `/var/data/classroom.db?mode=rwc` on a Render persistent disk.
 
+## Render production configuration
+
+The Render Blueprint in `render.yaml` mounts a 1 GB persistent disk at `/var/data`. The Render service process must be able to write to that mount. The backend creates missing parent directories, opens SQLite with create-if-missing enabled and foreign keys enabled, and runs migrations before listening. Migrations are incremental and do not reset existing tables or data.
+
+Configure these values in the Render service environment (the Blueprint supplies all except the frontend origin):
+
+```text
+APP_ENV=production
+DATABASE_URL=sqlite:///var/data/classroom.db?mode=rwc
+FRONTEND_ORIGINS=https://your-frontend-domain.vercel.app
+COOKIE_SECURE=true
+```
+
+Set `FRONTEND_ORIGINS` to the exact deployed frontend origin, without a trailing slash or `/api`. Multiple origins may be comma-separated. Render supplies `PORT` automatically; do not set it manually. The server binds to `0.0.0.0:$PORT`. `SERVER_ADDR` is only a local development fallback, and `AUTO_SEED` is not used by the backend. Do not configure production to use `sqlite::memory:` or the local `classroom.db` path.
+
+For local development, set `DATABASE_URL=sqlite://classroom.db?mode=rwc`, `APP_ENV=development`, and `SERVER_ADDR=0.0.0.0:3000`. To verify database initialization and app behavior:
+
+```powershell
+cd classroom-manager\backend
+cargo fmt --check
+cargo check
+cargo test
+cargo build --release
+```
+
 ## Seed
 ```powershell
 cd backend
