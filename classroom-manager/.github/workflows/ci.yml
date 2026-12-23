@@ -1,0 +1,27 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: classroom-manager/frontend/package-lock.json
+      - name: Rust format
+        run: cd classroom-manager/backend && cargo fmt --check
+      - name: Rust clippy
+        run: cd classroom-manager/backend && cargo clippy --all-targets -- -D warnings
+      - name: Rust tests
+        run: cd classroom-manager/backend && cargo test
+      - name: Rust build
+        run: cd classroom-manager/backend && cargo build
+      - name: Frontend install
+        run: cd classroom-manager/frontend && npm ci
+      - name: Frontend build
+        run: cd classroom-manager/frontend && npm run build

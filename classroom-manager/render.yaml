@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: classroom-manager-api
+    runtime: rust
+    buildCommand: cd backend && cargo build --release
+    startCommand: cd backend && ./target/release/classroom_backend
+    healthCheckPath: /health
+    disk:
+      name: classroom-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATABASE_URL
+        value: sqlite:///var/data/classroom.db?mode=rwc
+      - key: FRONTEND_ORIGINS
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"
