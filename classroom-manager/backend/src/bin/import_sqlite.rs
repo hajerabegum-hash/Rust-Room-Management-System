@@ -9,13 +9,27 @@ const TABLES: &[&str] = &[
     "rooms", "tables", "seats", "users", "tasks", "subtasks", "sessions",
 ];
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
+fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
+    std::thread::Builder::new()
+        .name("sqlite-import".to_owned())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(|| -> Result<(), Box<dyn Error + Send + Sync>> {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?;
+            runtime.block_on(run())
+        })?
+        .join()
+        .map_err(|_| std::io::Error::other("SQLite importer thread panicked"))?
+}
+
+async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
     dotenvy::dotenv().ok();
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::from_default_env()
-                .add_directive("classroom_backend=info".parse()?),
+                .add_directive("classroom_backend=info".parse()?)
+                .add_directive("import_sqlite=info".parse()?),
         )
         .init();
 
