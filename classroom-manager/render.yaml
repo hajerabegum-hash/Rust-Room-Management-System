@@ -2,6 +2,10 @@ services:
   - type: web
     name: classroom-manager-api
     runtime: rust
+    rootDir: classroom-manager
+    branch: main
+    plan: starter
+    autoDeployTrigger: checksPass
     buildCommand: cd backend && cargo build --release
     startCommand: cd backend && ./target/release/classroom_backend
     healthCheckPath: /health

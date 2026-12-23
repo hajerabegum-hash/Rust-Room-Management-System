@@ -115,11 +115,21 @@ The integration suite covers admin authorization, regular-user restrictions, tas
 ## CI/CD
 GitHub Actions validates Rust formatting, Clippy, tests, backend build, frontend dependencies, and frontend build.
 
-## Render
-Deploy using `render.yaml`. Set the frontend origin in `FRONTEND_ORIGINS`, mount the persistent disk, and keep `DATABASE_URL` set to the `/var/data` SQLite path. `PORT` is read dynamically by the Rust server.
+## Deploy the backend from GitHub to Render
+
+The Render Blueprint is stored at `classroom-manager/render.yaml` rather than the repository root. It sets `rootDir: classroom-manager`, builds the Rust API from `backend`, creates the persistent disk at `/var/data`, and deploys commits pushed to `main` after GitHub Actions checks pass.
+
+1. Push the repository, including `classroom-manager/render.yaml`, to GitHub.
+2. In the Render Dashboard, choose **New > Blueprint**, connect the GitHub repository, select branch `main`, and set **Blueprint Path** to `classroom-manager/render.yaml`.
+3. Review the Blueprint before deploying. It creates `classroom-manager-api`, a 1 GB disk mounted at `/var/data`, and a Starter web service. Render persistent disks require a paid service plan; confirm the current price in Render before approving deployment. Without the disk, SQLite data is lost on redeploy/restart.
+4. When prompted, set `FRONTEND_ORIGINS` to the exact frontend origin, such as `https://your-app.vercel.app` (no trailing slash or `/api`). If Vercel is not deployed yet, use a temporary origin and replace it with the real Vercel origin after deployment. The Blueprint sets `APP_ENV`, `DATABASE_URL`, and `COOKIE_SECURE`. Render supplies `PORT`.
+5. Select **Deploy Blueprint**. In the service logs, confirm database initialization and migrations succeed. Verify the service's `/health` endpoint returns HTTP 200.
+6. Render deploys new commits from `main` after the GitHub Actions checks pass. Check the service's **Events** and **Logs** if a deploy fails. Ensure the mounted disk remains attached and the service can write to `/var/data`.
+
+For an existing Render service, you can instead connect its GitHub repository under the service's settings, set the root directory to `classroom-manager`, and use the build and start commands in `render.yaml`. Ensure its persistent disk is mounted at `/var/data` and its environment variables match the configuration above.
 
 ## Vercel
-Set the frontend root to `frontend`, framework Vite, build `npm run build`, output `dist`, and `VITE_API_BASE_URL` to the Render API base URL ending in `/api`. `vercel.json` provides SPA routing.
+Deploy the frontend separately from the same GitHub repository. Set the Vercel project root to `classroom-manager/frontend`, framework Vite, build command `npm run build`, and output directory `dist`. Set `VITE_API_BASE_URL` to the Render API URL ending in `/api`, for example `https://classroom-manager-api.onrender.com/api`. After Vercel deploys, update Render's `FRONTEND_ORIGINS` to the exact Vercel site origin and redeploy the API. `vercel.json` provides SPA routing.
 
 ## Known limitations
 - Session records do not expire automatically and should be purged by a scheduled cleanup job in a production deployment.
