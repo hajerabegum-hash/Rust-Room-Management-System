@@ -1,5 +1,5 @@
+use crate::db::Db;
 use axum::http::HeaderMap;
-use sqlx::SqlitePool;
 
 use crate::{errors::AppError, models::User};
 
@@ -16,9 +16,9 @@ pub fn session_id(headers: &HeaderMap) -> Option<String> {
         })
 }
 
-pub async fn current_user(db: &SqlitePool, headers: &HeaderMap) -> Result<User, AppError> {
+pub async fn current_user(db: &Db, headers: &HeaderMap) -> Result<User, AppError> {
     let session = session_id(headers).ok_or(AppError::Unauthorized)?;
-    sqlx::query_as::<_, User>(
+    crate::db::query_as::<_, User>(
         "SELECT u.id, u.name, u.email, u.role, u.assigned_seat_id
          FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.id = ?",

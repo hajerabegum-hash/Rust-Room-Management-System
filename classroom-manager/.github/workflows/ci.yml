@@ -15,12 +15,14 @@ jobs:
           cache-dependency-path: classroom-manager/frontend/package-lock.json
       - name: Rust format
         run: cd classroom-manager/backend && cargo fmt --check
+      - name: Rust check
+        run: cd classroom-manager/backend && cargo check
       - name: Rust clippy
         run: cd classroom-manager/backend && cargo clippy --all-targets -- -D warnings
       - name: Rust tests
         run: cd classroom-manager/backend && cargo test
       - name: Rust build
-        run: cd classroom-manager/backend && cargo build
+        run: cd classroom-manager/backend && cargo build --release
       - name: Frontend install
         run: cd classroom-manager/frontend && npm ci
       - name: Frontend build

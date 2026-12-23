@@ -27,26 +27,38 @@ pub fn app_env() -> io::Result<String> {
     }
 }
 
-pub fn database_url(app_env: &str) -> io::Result<String> {
-    match env::var("DATABASE_URL") {
+pub fn turso_database_url() -> io::Result<String> {
+    match env::var("TURSO_DATABASE_URL") {
         Ok(value) if !value.trim().is_empty() => Ok(value),
         Ok(_) => Err(io::Error::new(
             ErrorKind::InvalidInput,
-            "DATABASE_URL is set but empty",
+            "TURSO_DATABASE_URL is set but empty",
         )),
-        Err(env::VarError::NotPresent) if app_env.eq_ignore_ascii_case("production") => {
-            Err(io::Error::new(
-                ErrorKind::NotFound,
-                "DATABASE_URL must be configured in production",
-            ))
-        }
-        Err(env::VarError::NotPresent) => {
-            tracing::warn!("DATABASE_URL is not set; using the local SQLite database");
-            Ok("sqlite://classroom.db?mode=rwc".to_string())
-        }
+        Err(env::VarError::NotPresent) => Err(io::Error::new(
+            ErrorKind::NotFound,
+            "TURSO_DATABASE_URL must be configured; local SQLite fallback is disabled",
+        )),
         Err(error) => Err(io::Error::new(
             ErrorKind::InvalidInput,
-            format!("DATABASE_URL is invalid: {error}"),
+            format!("TURSO_DATABASE_URL is invalid: {error}"),
+        )),
+    }
+}
+
+pub fn turso_auth_token() -> io::Result<String> {
+    match env::var("TURSO_AUTH_TOKEN") {
+        Ok(value) if !value.trim().is_empty() => Ok(value),
+        Ok(_) => Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            "TURSO_AUTH_TOKEN is set but empty",
+        )),
+        Err(env::VarError::NotPresent) => Err(io::Error::new(
+            ErrorKind::NotFound,
+            "TURSO_AUTH_TOKEN must be configured",
+        )),
+        Err(error) => Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            format!("TURSO_AUTH_TOKEN is invalid: {error}"),
         )),
     }
 }

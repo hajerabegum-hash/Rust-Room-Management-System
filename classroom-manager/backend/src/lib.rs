@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod config;
+pub mod db;
 pub mod errors;
 pub mod handlers;
 pub mod middleware;
@@ -8,6 +9,10 @@ pub mod repositories;
 pub mod routes;
 pub mod services;
 pub mod state;
+
+#[cfg(test)]
+#[path = "../tests/application.rs"]
+mod application_tests;
 
 use axum::{
     Router,

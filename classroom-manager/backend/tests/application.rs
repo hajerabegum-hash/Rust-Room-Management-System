@@ -1,35 +1,42 @@
+use crate::{
+    db::{Db, run_migrations},
+    routes::api_routes,
+    state::AppState,
+};
+use argon2::{
+    Argon2,
+    password_hash::{PasswordHasher, SaltString},
+};
 use axum::{
     Router,
     body::Body,
     http::{Request, StatusCode},
 };
-use classroom_backend::{routes::api_routes, state::AppState};
-use sqlx::sqlite::SqlitePoolOptions;
+use rand::rngs::OsRng;
+use tempfile::TempDir;
 use tower::ServiceExt;
 
-async fn setup() -> (Router, sqlx::SqlitePool) {
-    let db = SqlitePoolOptions::new()
-        .max_connections(5)
-        .connect("sqlite::memory:")
-        .await
-        .unwrap();
-    sqlx::migrate!("./migrations").run(&db).await.unwrap();
-    sqlx::query("PRAGMA foreign_keys=ON")
+async fn setup() -> (Router, Db, TempDir) {
+    let directory = tempfile::tempdir().unwrap();
+    let database_path = directory.path().join("application.db");
+    let db = Db::local(database_path.to_str().unwrap()).await.unwrap();
+    run_migrations(&db).await.unwrap();
+    crate::db::query("INSERT INTO users(id,name,email,password_hash,role) VALUES('admin','Admin','admin@test','hash','ADMIN')").execute(&db).await.unwrap();
+    crate::db::query("INSERT INTO users(id,name,email,password_hash,role) VALUES('student','Student','student@test','hash','USER')").execute(&db).await.unwrap();
+    crate::db::query("INSERT INTO sessions(id,user_id) VALUES('admin-session','admin')")
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO users(id,name,email,password_hash,role) VALUES('admin','Admin','admin@test','hash','ADMIN')").execute(&db).await.unwrap();
-    sqlx::query("INSERT INTO users(id,name,email,password_hash,role) VALUES('student','Student','student@test','hash','USER')").execute(&db).await.unwrap();
-    sqlx::query("INSERT INTO sessions(id,user_id) VALUES('admin-session','admin')")
-        .execute(&db)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO sessions(id,user_id) VALUES('student-session','student')")
+    crate::db::query("INSERT INTO sessions(id,user_id) VALUES('student-session','student')")
         .execute(&db)
         .await
         .unwrap();
     let state = AppState::for_test(db.clone()).await;
-    (Router::new().merge(api_routes()).with_state(state), db)
+    (
+        Router::new().merge(api_routes()).with_state(state),
+        db,
+        directory,
+    )
 }
 
 fn request(method: &str, uri: &str, session: &str, body: &str) -> Request<Body> {
@@ -44,7 +51,7 @@ fn request(method: &str, uri: &str, session: &str, body: &str) -> Request<Body> 
 
 #[tokio::test]
 async fn admin_can_create_rooms() {
-    let (app, _) = setup().await;
+    let (app, _, _directory) = setup().await;
     let response = app
         .oneshot(request(
             "POST",
@@ -59,7 +66,7 @@ async fn admin_can_create_rooms() {
 
 #[tokio::test]
 async fn regular_user_cannot_create_rooms() {
-    let (app, _) = setup().await;
+    let (app, _, _directory) = setup().await;
     let response = app
         .oneshot(request(
             "POST",
@@ -74,12 +81,12 @@ async fn regular_user_cannot_create_rooms() {
 
 #[tokio::test]
 async fn admin_can_assign_group_tasks() {
-    let (app, db) = setup().await;
-    sqlx::query("INSERT INTO rooms(id,name) VALUES('room','Room')")
+    let (app, db, _directory) = setup().await;
+    crate::db::query("INSERT INTO rooms(id,name) VALUES('room','Room')")
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO tables(id,room_id,name) VALUES('table','room','Table A')")
+    crate::db::query("INSERT INTO tables(id,room_id,name) VALUES('table','room','Table A')")
         .execute(&db)
         .await
         .unwrap();
@@ -89,28 +96,28 @@ async fn admin_can_assign_group_tasks() {
 
 #[tokio::test]
 async fn unauthorized_user_cannot_update_individual_tasks() {
-    let (app, db) = setup().await;
-    sqlx::query("INSERT INTO rooms(id,name) VALUES('room','Room')")
+    let (app, db, _directory) = setup().await;
+    crate::db::query("INSERT INTO rooms(id,name) VALUES('room','Room')")
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO tables(id,room_id,name) VALUES('table','room','Table A')")
+    crate::db::query("INSERT INTO tables(id,room_id,name) VALUES('table','room','Table A')")
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO seats(id,table_id,name) VALUES('seat-a','table','A1')")
+    crate::db::query("INSERT INTO seats(id,table_id,name) VALUES('seat-a','table','A1')")
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO seats(id,table_id,name) VALUES('seat-b','table','A2')")
+    crate::db::query("INSERT INTO seats(id,table_id,name) VALUES('seat-b','table','A2')")
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("UPDATE users SET assigned_seat_id='seat-b' WHERE id='student'")
+    crate::db::query("UPDATE users SET assigned_seat_id='seat-b' WHERE id='student'")
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO tasks(id,room_id,title,status,assignment_type,assigned_seat_id,created_by) VALUES('task','room','Private','todo','seat','seat-a','admin')").execute(&db).await.unwrap();
+    crate::db::query("INSERT INTO tasks(id,room_id,title,status,assignment_type,assigned_seat_id,created_by) VALUES('task','room','Private','todo','seat','seat-a','admin')").execute(&db).await.unwrap();
     let response = app
         .oneshot(request(
             "PATCH",
@@ -125,28 +132,32 @@ async fn unauthorized_user_cannot_update_individual_tasks() {
 
 #[tokio::test]
 async fn completing_all_subtasks_completes_parent() {
-    let (app, db) = setup().await;
-    sqlx::query("INSERT INTO rooms(id,name) VALUES('room','Room')")
+    let (app, db, _directory) = setup().await;
+    crate::db::query("INSERT INTO rooms(id,name) VALUES('room','Room')")
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO tables(id,room_id,name) VALUES('table','room','Table')")
+    crate::db::query("INSERT INTO tables(id,room_id,name) VALUES('table','room','Table')")
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO seats(id,table_id,name) VALUES('seat','table','A1')")
+    crate::db::query("INSERT INTO seats(id,table_id,name) VALUES('seat','table','A1')")
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO tasks(id,room_id,title,status,assignment_type,assigned_seat_id,created_by) VALUES('task','room','Exercise','in_progress','seat','seat','admin')").execute(&db).await.unwrap();
-    sqlx::query("INSERT INTO subtasks(id,task_id,title,status) VALUES('one','task','One','todo')")
-        .execute(&db)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO subtasks(id,task_id,title,status) VALUES('two','task','Two','todo')")
-        .execute(&db)
-        .await
-        .unwrap();
+    crate::db::query("INSERT INTO tasks(id,room_id,title,status,assignment_type,assigned_seat_id,created_by) VALUES('task','room','Exercise','in_progress','seat','seat','admin')").execute(&db).await.unwrap();
+    crate::db::query(
+        "INSERT INTO subtasks(id,task_id,title,status) VALUES('one','task','One','todo')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    crate::db::query(
+        "INSERT INTO subtasks(id,task_id,title,status) VALUES('two','task','Two','todo')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
     let response = app
         .clone()
         .oneshot(request(
@@ -168,7 +179,7 @@ async fn completing_all_subtasks_completes_parent() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    let status: String = sqlx::query_scalar("SELECT status FROM tasks WHERE id='task'")
+    let status: String = crate::db::query_scalar("SELECT status FROM tasks WHERE id='task'")
         .fetch_one(&db)
         .await
         .unwrap();
@@ -177,20 +188,20 @@ async fn completing_all_subtasks_completes_parent() {
 
 #[tokio::test]
 async fn kanban_and_floor_plan_remain_consistent() {
-    let (app, db) = setup().await;
-    sqlx::query("INSERT INTO rooms(id,name) VALUES('room','Room')")
+    let (app, db, _directory) = setup().await;
+    crate::db::query("INSERT INTO rooms(id,name) VALUES('room','Room')")
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO tables(id,room_id,name) VALUES('table','room','Table')")
+    crate::db::query("INSERT INTO tables(id,room_id,name) VALUES('table','room','Table')")
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO seats(id,table_id,name) VALUES('seat','table','A1')")
+    crate::db::query("INSERT INTO seats(id,table_id,name) VALUES('seat','table','A1')")
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO tasks(id,room_id,title,status,assignment_type,assigned_seat_id,created_by) VALUES('task','room','Exercise','todo','seat','seat','admin')").execute(&db).await.unwrap();
+    crate::db::query("INSERT INTO tasks(id,room_id,title,status,assignment_type,assigned_seat_id,created_by) VALUES('task','room','Exercise','todo','seat','seat','admin')").execute(&db).await.unwrap();
     let app2 = app.clone();
     let response = app2
         .oneshot(request(
@@ -214,9 +225,111 @@ async fn kanban_and_floor_plan_remain_consistent() {
         .await
         .unwrap();
     assert_eq!(floor.status(), StatusCode::OK);
-    let status: String = sqlx::query_scalar("SELECT status FROM tasks WHERE id='task'")
+    let status: String = crate::db::query_scalar("SELECT status FROM tasks WHERE id='task'")
         .fetch_one(&db)
         .await
         .unwrap();
     assert_eq!(status, "done");
+}
+
+#[tokio::test]
+async fn migrations_are_idempotent_and_data_survives_reconnection() {
+    let (app, db, directory) = setup().await;
+    crate::db::query("INSERT INTO rooms(id,name) VALUES('persistent-room','Persistent')")
+        .execute(&db)
+        .await
+        .unwrap();
+    crate::db::run_migrations(&db).await.unwrap();
+    let migration_count: i64 = crate::db::query_scalar("SELECT COUNT(*) FROM _app_migrations")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(migration_count, 1);
+
+    let database_path = directory.path().join("application.db");
+    drop(app);
+    drop(db);
+
+    let reopened = Db::local(database_path.to_str().unwrap()).await.unwrap();
+    crate::db::run_migrations(&reopened).await.unwrap();
+    let name: String = crate::db::query_scalar("SELECT name FROM rooms WHERE id='persistent-room'")
+        .fetch_one(&reopened)
+        .await
+        .unwrap();
+    assert_eq!(name, "Persistent");
+}
+
+#[tokio::test]
+async fn foreign_key_constraints_are_enabled_for_database_connections() {
+    let (_app, db, _directory) = setup().await;
+    let result = crate::db::query(
+        "INSERT INTO tables(id,room_id,name) VALUES('orphan-table','missing-room','Table')",
+    )
+    .execute(&db)
+    .await;
+    assert!(result.is_err());
+}
+
+#[tokio::test]
+async fn simultaneous_requests_can_write_to_the_shared_database() {
+    let (app, db, _directory) = setup().await;
+    let create_first = app.clone().oneshot(request(
+        "POST",
+        "/api/rooms",
+        "admin-session",
+        r#"{"name":"First","description":null}"#,
+    ));
+    let create_second = app.oneshot(request(
+        "POST",
+        "/api/rooms",
+        "admin-session",
+        r#"{"name":"Second","description":null}"#,
+    ));
+    let (first, second) = tokio::join!(create_first, create_second);
+    assert_eq!(first.unwrap().status(), StatusCode::CREATED);
+    assert_eq!(second.unwrap().status(), StatusCode::CREATED);
+
+    let count: i64 = crate::db::query_scalar("SELECT COUNT(*) FROM rooms")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(count, 2);
+}
+
+#[tokio::test]
+async fn admin_and_regular_user_login_create_persistent_sessions() {
+    let (app, db, _directory) = setup().await;
+    let password_hash = Argon2::default()
+        .hash_password(b"TestPassword123!", &SaltString::generate(&mut OsRng))
+        .unwrap()
+        .to_string();
+    for user_id in ["admin", "student"] {
+        crate::db::query("UPDATE users SET password_hash=? WHERE id=?")
+            .bind(&password_hash)
+            .bind(user_id)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+
+    for email in ["admin@test", "student@test"] {
+        let response = app
+            .clone()
+            .oneshot(request(
+                "POST",
+                "/api/auth/login",
+                "",
+                &format!(r#"{{"email":"{email}","password":"TestPassword123!"}}"#),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.headers().contains_key("set-cookie"));
+    }
+
+    let session_count: i64 = crate::db::query_scalar("SELECT COUNT(*) FROM sessions")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(session_count, 4);
 }
